@@ -2,18 +2,32 @@ name: Build MediaLink APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$RUNNER_TEMP/medialink-sdk"
+          mkdir -p "$SDK/platforms" "$SDK/build-tools"
+          curl --fail --location --retry 3 https://dl.google.com/android/repository/platform-35_r02.zip -o "$RUNNER_TEMP/platform.zip"
+          curl --fail --location --retry 3 https://dl.google.com/android/repository/build-tools_r35_linux.zip -o "$RUNNER_TEMP/build-tools.zip"
+          unzip -q "$RUNNER_TEMP/platform.zip" -d "$SDK/platforms"
+          unzip -q "$RUNNER_TEMP/build-tools.zip" -d "$SDK/build-tools"
+          mv "$SDK/build-tools/android-15" "$SDK/build-tools/35.0.0"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
       - run: ./build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: MediaLink-APK
           path: build/MediaLink-1.0.0.apk
+          if-no-files-found: error
