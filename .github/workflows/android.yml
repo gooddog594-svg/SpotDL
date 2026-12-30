@@ -29,5 +29,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: MediaLink-APK
-          path: build/MediaLink-1.0.0.apk
+          path: build/MediaLink-1.1.0.apk
           if-no-files-found: error

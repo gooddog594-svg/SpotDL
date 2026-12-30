@@ -25,6 +25,6 @@ KEY="${MEDIALINK_KEYSTORE:-$OUT/debug.keystore}"
 if [[ ! -e "$KEY" ]]; then
   keytool -genkeypair -keystore "$KEY" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=MediaLink Local Debug,O=Development,C=GB" >/dev/null
 fi
-"$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$OUT/MediaLink-1.0.0.apk" "$OUT/aligned.apk"
-"$BT/apksigner" verify --verbose "$OUT/MediaLink-1.0.0.apk"
-"$BT/aapt" dump badging "$OUT/MediaLink-1.0.0.apk"
+"$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$OUT/MediaLink-1.1.0.apk" "$OUT/aligned.apk"
+"$BT/apksigner" verify --verbose "$OUT/MediaLink-1.1.0.apk"
+"$BT/aapt" dump badging "$OUT/MediaLink-1.1.0.apk"

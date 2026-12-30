@@ -27,6 +27,16 @@ public class MediaRulesTest {
         reject(()->MediaRules.extension("application/vnd.apple.mpegurl"));
         yes(!MediaRules.filename("../../bad/name",".mp3").contains("/"));
         yes(MediaRules.filename("track.MP3",".mp3").equals("track.MP3"));
+        yes(MediaRules.spotify("https://open.spotify.com/intl-gb/track/123?si=tracking").toString().equals("https://open.spotify.com/track/123"));
+        yes(MediaRules.spotify("https://open.spotify.com/album/abc#fragment").toString().equals("https://open.spotify.com/album/abc"));
+        yes(MediaRules.spotify("https://open.spotify.com/playlist/abc")!=null);
+        yes(MediaRules.spotify("https://open.spotify.com/unknown/abc")==null);
+        yes(MediaRules.spotify("https://open.spotify.com/track/abc/extra")==null);
+        yes(MediaRules.spotifyOnly("Listen: https://open.spotify.com/track/123")!=null);
+        yes(MediaRules.spotifyOnly("https://example.org/a.mp3 https://open.spotify.com/track/123")==null);
+        yes(MediaRules.spotifyKind(MediaRules.spotify("https://open.spotify.com/album/abc")).equals("Spotify album"));
+        yes(MediaRules.spotifyKind(MediaRules.spotify("https://spotify.link/abc")).equals("Spotify link"));
+        reject(()->MediaRules.candidates("https://open.spotify.com/track/123",0));
         System.out.println(count+" assertions passed");
     }
 }

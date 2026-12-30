@@ -28,15 +28,34 @@ final class MediaRules {
         return uri;
     }
     static URI spotify(String text) {
-        Matcher m = Pattern.compile("https://(?:open\\.spotify\\.com|spotify\\.link)/[^\\s<>]+", Pattern.CASE_INSENSITIVE).matcher(text);
-        if (!m.find()) return null;
-        try {
-            URI u=URI.create(m.group());
-            String h=u.getHost();
-            if (h != null && (h.equalsIgnoreCase("open.spotify.com") || h.equalsIgnoreCase("spotify.link")) &&
-                    u.getUserInfo()==null && u.getPort()==-1) return u;
-        } catch (IllegalArgumentException ignored) {}
+        if(text==null) return null;
+        Matcher m=Pattern.compile("(?<![A-Za-z0-9_/@.])https://(?:open\\.spotify\\.com|spotify\\.link)/[^\\s<>]+",Pattern.CASE_INSENSITIVE).matcher(text);
+        while(m.find()){
+            try {
+                URI u=URI.create(m.group().replaceAll("[),.]+$",""));
+                String host=u.getHost();
+                if(host==null || u.getUserInfo()!=null || u.getPort()!=-1) continue;
+                if(host.equalsIgnoreCase("spotify.link") && u.getPath().matches("/[A-Za-z0-9_-]+/?"))
+                    return URI.create("https://spotify.link"+u.getPath());
+                if(!host.equalsIgnoreCase("open.spotify.com"))continue;
+                Matcher path=Pattern.compile("/(?:intl-[a-zA-Z-]+/)?(track|album|playlist|artist|episode|show)/([A-Za-z0-9]{1,64})/?").matcher(u.getPath());
+                if(path.matches())return URI.create("https://open.spotify.com/"+path.group(1)+"/"+path.group(2));
+            }catch(IllegalArgumentException ignored){}
+        }
         return null;
+    }
+    static URI spotifyOnly(String text){
+        if(text==null)return null;
+        Matcher urls=Pattern.compile("https?://",Pattern.CASE_INSENSITIVE).matcher(text);
+        int count=0;
+        while(urls.find())count++;
+        return count==1?spotify(text):null;
+    }
+    static String spotifyKind(URI link) {
+        if(link==null)return "";
+        if("spotify.link".equals(link.getHost()))return "Spotify link";
+        String type=link.getPath().split("/")[1];
+        return "Spotify "+type;
     }
     static List<Candidate> candidates(String text, int preferred) {
         List<Candidate> result = new ArrayList<>();

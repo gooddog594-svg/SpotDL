@@ -7,6 +7,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.*;
 import android.widget.*;
 import java.net.URI;
@@ -14,12 +16,15 @@ import java.net.URI;
 public class MainActivity extends Activity {
     SharedPreferences prefs;
     LinearLayout root;
-    EditText sources,title,quality,limit;
+    EditText sources,title,quality,limit,spotifyInput;
     TextView status,spotifyText;
     ProgressBar progress;
-    Button start,cancel,openSpotify;
+    Button start,cancel,openSpotify,lookupSpotify;
     CheckBox permission;
-    String spotifyLink="";
+    String spotifyLink="",spotifyTitle="",spotifyDetail="";
+    int metadataGeneration=0;
+    boolean routing=false;
+    final Runnable routePasted=()->routeSpotify(false);
     boolean dark;
     int bg,fg,muted,panel,accent;
     final Handler handler=new Handler(Looper.getMainLooper());
@@ -33,7 +38,10 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean("running",false).putInt("progress",0)
                 .putString("status","Previous transfer interrupted. Retry to restart safely.").commit();
         }
-        spotifyLink=prefs.getString("spotify","");
+        URI saved=MediaRules.spotify(prefs.getString("spotify",""));
+        spotifyLink=saved==null?"":saved.toString();
+        spotifyTitle=prefs.getString("spotify_title","");
+        spotifyDetail=spotifyLink.isEmpty()?"":"Saved on this device.";
         build();
         if(state==null) incoming(getIntent());
     }
@@ -47,6 +55,7 @@ public class MainActivity extends Activity {
             .putString("draft_limit",limit.getText().toString()).apply();
     }
     @Override protected void onStop(){saveDraft();super.onStop();}
+    @Override protected void onDestroy(){handler.removeCallbacks(routePasted);handler.removeCallbacks(refresh);super.onDestroy();}
     void build(){
         dark=prefs.getBoolean("dark",true);
         bg=Color.parseColor(dark?"#10191C":"#F2F7F6");
@@ -70,8 +79,16 @@ public class MainActivity extends Activity {
         TextView sub=text("Authorized media transfers",15,muted);root.addView(sub);
         Switch mode=new Switch(this);mode.setText("Dark mode");mode.setTextColor(fg);mode.setChecked(dark);add(mode,10);
         mode.setOnCheckedChangeListener((v,checked)->{saveDraft();prefs.edit().putBoolean("dark",checked).apply();build();});
-        section("Spotify");
-        spotifyText=text("",14,muted);add(spotifyText,0);
+        section("Spotify links");
+        add(text("Paste or share a link. View its public title and open Spotify for playback or offline listening.",13,muted),0);
+        spotifyInput=field("Paste a Spotify link",spotifyLink,false);add(spotifyInput,8);
+        lookupSpotify=button("Save link / look up title",true);add(lookupSpotify,6);
+        lookupSpotify.setOnClickListener(v->{
+            URI link=MediaRules.spotifyOnly(spotifyInput.getText().toString());
+            if(link==null){toast("Enter a valid Spotify track, album, artist, playlist, show or episode link.");return;}
+            saveSpotify(link,true);
+        });
+        spotifyText=text("",15,fg);add(spotifyText,10);
         openSpotify=button("Open in Spotify",false);add(openSpotify,4);
         openSpotify.setOnClickListener(v->{
             try{
@@ -83,9 +100,17 @@ public class MainActivity extends Activity {
             } catch(Exception e){toast("No app available to open the Spotify link.");}
         });
         showSpotify();
-        section("Download media");
+        section("Download authorized files");
+        add(text("Use a direct HTTPS audio or video file URL. Spotify playback links belong in the section above.",13,muted),0);
         title=field("File name (optional)",prefs.getString("draft_title",prefs.getString("title","")),false);add(title,0);
         sources=field("Direct HTTPS media URL",prefs.getString("draft_sources",prefs.getString("sources","")),true);add(sources,8);
+        sources.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence v,int start,int count,int after){}
+            public void onTextChanged(CharSequence v,int start,int before,int count){}
+            public void afterTextChanged(Editable e){
+                if(!routing){handler.removeCallbacks(routePasted);handler.postDelayed(routePasted,300);}
+            }
+        });
         add(text("For alternate qualities, put one source per line: quality number, space, URL. Use comparable numbers for the same media.",13,muted),6);
         add(text("Preferred quality (0 = best available)",13,muted),10);
         quality=numberField("Preferred quality (0 = best)",prefs.getString("draft_quality",Integer.toString(prefs.getInt("quality",0))));add(quality,8);
@@ -100,6 +125,7 @@ public class MainActivity extends Activity {
         cancel.setOnClickListener(v->{if(DownloadService.active)startService(new Intent(this,DownloadService.class).setAction("cancel"));});
         add(text("Audio → Music   •   Video → Movies",13,muted),10);
         renderState();
+        routeSpotify(false);
     }
     void incoming(Intent i) {
         if(i==null||!Intent.ACTION_SEND.equals(i.getAction()))return;
@@ -107,19 +133,59 @@ public class MainActivity extends Activity {
         if(shared==null)return;
         URI link=MediaRules.spotify(shared);
         if(link!=null){
-            spotifyLink=link.toString();
-            prefs.edit().putString("spotify",spotifyLink).apply();showSpotify();
+            saveSpotify(link,true);
         } else if(!prefs.getBoolean("running",false)){
             try{URI u=MediaRules.direct(shared);sources.setText(u.toString());}
             catch(Exception e){toast("Share a Spotify link or an authorized direct media URL.");}
         }
     }
+    boolean routeSpotify(boolean pressed){
+        if(sources==null||routing)return false;
+        URI link=MediaRules.spotifyOnly(sources.getText().toString());
+        if(link==null)return false;
+        routing=true;
+        sources.setText("");
+        routing=false;
+        saveSpotify(link,true);
+        saveDraft();
+        toast("Spotify link moved to Spotify links. Open Spotify for playback.");
+        return true;
+    }
+    void saveSpotify(URI link,boolean lookup){
+        String next=link.toString();
+        if(!next.equals(spotifyLink)){spotifyTitle="";metadataGeneration++;}
+        spotifyLink=next;
+        spotifyInput.setText(next);
+        prefs.edit().putString("spotify",next).putString("spotify_title",spotifyTitle).apply();
+        spotifyDetail="Saved on this device.";
+        showSpotify();
+        if(!lookup)return;
+        int request=++metadataGeneration;
+        spotifyDetail="Looking up public title…";showSpotify();
+        new Thread(()->{
+            String result="";
+            try{result=SpotifyMetadata.fetchTitle(link);}catch(Exception ignored){}
+            final String found=result;
+            handler.post(()->{
+                if(isDestroyed()||request!=metadataGeneration||!next.equals(spotifyLink))return;
+                if(!found.isEmpty()){
+                    spotifyTitle=found;
+                    prefs.edit().putString("spotify_title",found).apply();
+                    spotifyDetail="Saved • open in Spotify";
+                }else spotifyDetail="Title unavailable. The link can still open in Spotify.";
+                showSpotify();
+            });
+        },"Spotify-title").start();
+    }
     void showSpotify(){
-        spotifyText.setText(spotifyLink.isEmpty()?"Share a track, album or playlist from Spotify to save its link here.":"Link saved. Open it in Spotify for playback.");
-        openSpotify.setEnabled(!spotifyLink.isEmpty());
+        URI link=MediaRules.spotify(spotifyLink);
+        if(link==null)spotifyText.setText("No Spotify link saved.");
+        else spotifyText.setText(MediaRules.spotifyKind(link)+(spotifyTitle.isEmpty()?"":" • "+spotifyTitle)+"\n"+spotifyDetail);
+        openSpotify.setEnabled(link!=null);
     }
     void begin(){
         try{
+            if(routeSpotify(true))return;
             if(DownloadService.active||prefs.getBoolean("running",false))return;
             if(!permission.isChecked())throw new IllegalArgumentException("Confirm that you have download permission.");
             String input=sources.getText().toString();
